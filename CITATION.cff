@@ -1,0 +1,18 @@
+cff-version: 1.2.0
+message: "If you use this software, please cite it as below."
+title: "circuit-lean: provably minimal Boolean circuits in Lean 4"
+authors:
+  - family-names: Adler
+    given-names: Keith
+version: 0.1.0
+date-released: 2026-12-01
+license: Apache-2.0
+repository-code: "https://github.com/keithadler/circuit-lean"
+keywords:
+  - Boolean circuits
+  - circuit minimization
+  - exact synthesis
+  - Lean 4
+  - formal verification
+  - SAT
+  - LRAT

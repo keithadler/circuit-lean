@@ -1,26 +1,70 @@
 # circuit-lean
 
-Boolean circuits in Lean 4: a small library for defining circuits, finding
-the smallest circuit that computes the same function, and proving in Lean
-that nothing smaller exists.
+[![CI](https://github.com/keithadler/circuit-lean/actions/workflows/ci.yml/badge.svg)](https://github.com/keithadler/circuit-lean/actions/workflows/ci.yml)
+[![Lean 4.36](https://img.shields.io/badge/Lean-4.36-blue)](lean-toolchain)
+[![License: Apache 2.0](https://img.shields.io/badge/License-Apache_2.0-green.svg)](LICENSE)
+
+**Provably minimal Boolean circuits.** Give `circuit-lean` a circuit or a
+truth table. It finds the smallest circuit that computes the same function,
+then proves in Lean that no smaller one exists.
+
+A SAT solver does the search, but nothing it says is trusted: its proofs
+are replayed by Lean's verified checker, and the translation into SAT is
+itself proved correct in Lean.
+
+## Highlights
+
+- **Every four-input function, certified.** All 222 classes of four-input
+  Boolean functions have a Lean theorem giving their smallest circuit. The
+  counts agree exactly with Table 1 of Knuth, *The Art of Computer
+  Programming*, Vol. 4A, §7.1.2, for both the 222 classes and all 65,536
+  functions. [See below](#all-functions-of-four-inputs).
+- **Any two-input gate.** Circuits may use all 16 two-input operations, the
+  standard model in circuit complexity.
+- **A small trusted base.** No Mathlib, no axioms beyond Lean's standard
+  three, and one `native_decide` step for proof replay. [Details
+  below](#what-you-are-trusting).
+- **Fast to check.** A clean build re-checks the library and the worked
+  examples in a few seconds.
+
+## Example
 
 ```console
 $ lake exe fold fullAdder circuits/fullAdderNaive.circ
-size 0: impossible (236 ms, proof saved)
-size 1: impossible (14 ms, proof saved)
-size 2: impossible (13 ms, proof saved)
-size 3: impossible (18 ms, proof saved)
-size 4: impossible (88 ms, proof saved)
-size 5: found (33 ms). 7 gates fold to 5.
+size 0: impossible (13 ms, proof saved)
+size 1: impossible (9 ms, proof saved)
+size 2: impossible (9 ms, proof saved)
+size 3: impossible (12 ms, proof saved)
+size 4: impossible (29 ms, proof saved)
+size 5: found (26 ms). 7 gates fold to 5.
 wrote CircuitLean/Certified/fullAdder.lean
 ```
 
-The generated file states `fullAdder.IsMinimal` as a Lean theorem: no
-well-formed circuit over any two-input gates computes a full adder with
-fewer than five gates. Compiling the file checks it.
+The generated file contains the five-gate circuit and this theorem:
 
-The library depends only on Lean itself (no Mathlib). A clean build takes a
-few seconds.
+```lean
+/-- No well-formed circuit computing the same function has fewer than 5 gates. -/
+theorem fullAdder_isMinimal : fullAdder.IsMinimal := ...
+```
+
+Compiling the file checks it. `fold` also accepts a truth table directly:
+
+```bash
+lake exe fold xor4 --table 4 0110100110010110
+```
+
+## Quick start
+
+Install [elan](https://github.com/leanprover/elan) and
+[CaDiCaL](https://github.com/arminbiere/cadical), then:
+
+```bash
+git clone https://github.com/keithadler/circuit-lean
+```
+
+```bash
+cd circuit-lean && lake build
+```
 
 ## What is in it
 
@@ -98,15 +142,7 @@ equivalent circuit of the same size in that form, so ruling out the
 canonical ones rules out all of them. `isMinimal_of_checkCertsFast` is the
 resulting theorem, and its statement is the same unrestricted `IsMinimal`.
 
-## Certified so far
-
-| Circuit | Inputs | Smallest size | Theorem |
-| --- | --- | --- | --- |
-| Full adder (sum and carry) | 3 | 5 | `Certified.fullAdder_isMinimal` |
-| Majority of three | 3 | 4 | `Certified.majority3_isMinimal` |
-| Exactly two of four | 4 | 6 | `Certified.exactlyTwo4_isMinimal` |
-
-### What you are trusting
+## What you are trusting
 
 - The Lean kernel and its three standard axioms.
 - The Lean compiler, for one step: replaying the LRAT proofs uses
@@ -120,6 +156,16 @@ Not trusted: the SAT solver, the `fold` program, and the encoding.
 See [docs/fold.md](docs/fold.md) for the tool and the file format, and
 [docs/design.md](docs/design.md) for why the definitions look the way they
 do.
+
+## Worked examples
+
+| Circuit | Inputs | Smallest size | Theorem |
+| --- | --- | --- | --- |
+| Full adder (sum and carry) | 3 | 5 | `Certified.fullAdder_isMinimal` |
+| Majority of three | 3 | 4 | `Certified.majority3_isMinimal` |
+| Exactly two of four | 4 | 6 | `Certified.exactlyTwo4_isMinimal` |
+
+Plus every class of four-input function, below.
 
 ## All functions of four inputs
 
@@ -158,7 +204,7 @@ for both the 222 classes and all 65,536 functions.
 Here a circuit's size counts every gate, so a constant or a negated input
 costs one gate where Knuth counts zero; the script accounts for that.
 
-## Building
+## Building and checking
 
 Install [elan](https://github.com/leanprover/elan), then:
 
@@ -181,6 +227,15 @@ lake build CircuitLean.Certified.exactlyTwo4
 [CaDiCaL](https://github.com/arminbiere/cadical) on your `PATH`.
 
 The Lean version is pinned in [`lean-toolchain`](lean-toolchain).
+
+## Citing
+
+If you use this in your work, please cite the repository:
+
+```text
+Keith Adler. circuit-lean: provably minimal Boolean circuits in Lean 4.
+https://github.com/keithadler/circuit-lean, 2026.
+```
 
 ## License
 
