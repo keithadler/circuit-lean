@@ -7,3 +7,7 @@ defaultTargets = ["CircuitLean"]
 
 [[lean_lib]]
 name = "CircuitLean"
+
+[[lean_exe]]
+name = "fold"
+root = "Main"

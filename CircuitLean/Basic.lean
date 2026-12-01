@@ -72,11 +72,15 @@ def size (c : Circuit) : Nat := c.gates.length
 
 /-- Read a wire; wires that do not exist read as `false`.
 Well-formed circuits never read such a wire (see `WellFormed`). -/
-def read (ws : Array Bool) (i : Nat) : Bool := ws.getD i false
+def read (ws : Array Bool) (i : Nat) : Bool := ws[i]?.getD false
+
+/-- Evaluate one gate and append its value as a new wire. -/
+def step (ws : Array Bool) (g : Gate) : Array Bool :=
+  ws.push (g.op.apply (read ws g.a) (read ws g.b))
 
 /-- Run the gates in order, appending one wire per gate. -/
 def wires (c : Circuit) (x : Array Bool) : Array Bool :=
-  c.gates.foldl (fun ws g => ws.push (g.op.apply (read ws g.a) (read ws g.b))) x
+  c.gates.foldl step x
 
 /-- The output bits of the circuit on input `x`. -/
 def eval (c : Circuit) (x : Array Bool) : List Bool :=

@@ -40,3 +40,25 @@ about.
 - A negation is a gate (`Op.notL` ignores its second argument).
 - Multi-output circuits list their output wires in `outs`; the same wire
   may appear more than once.
+
+## The SAT encoding
+
+The formula for "`k` gates compute this table" has five kinds of variable:
+which wire each gate reads first and second, each gate's four truth-table
+entries, the value of every wire on every input row, and which wire each
+output is.
+
+Only one direction is proved: a real circuit yields a satisfying
+assignment. That is the direction a lower bound needs. The other direction
+is never used as a proof step, because when the solver says "satisfiable"
+the circuit it found is checked directly by evaluation.
+
+Input wires are ordinary variables pinned by one-literal clauses, not
+constants folded into the other clauses. The formula is slightly larger and
+the proof is much shorter.
+
+When the clauses are numbered for the solver, any clause that mentions an
+out-of-range wire is dropped. The encoding produces none, so this changes
+nothing in practice; it means the numbering only has to be proved injective
+on in-range variables, and a mistake could only make the formula easier to
+satisfy, never produce a false proof.

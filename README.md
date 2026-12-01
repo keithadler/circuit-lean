@@ -1,12 +1,26 @@
 # circuit-lean
 
-Boolean circuits in Lean 4: a small, dependency-free library for defining
-circuits, evaluating them, and proving that one circuit can be replaced by a
-smaller one that computes the same function.
+Boolean circuits in Lean 4: a small library for defining circuits, finding
+the smallest circuit that computes the same function, and proving in Lean
+that nothing smaller exists.
 
-Every claim about a concrete circuit is checked by the Lean kernel. There is
-no Mathlib dependency and no `native_decide`; a clean build takes a few
-seconds.
+```console
+$ lake exe fold fullAdder circuits/fullAdderNaive.circ
+size 0: impossible (236 ms, proof saved)
+size 1: impossible (14 ms, proof saved)
+size 2: impossible (13 ms, proof saved)
+size 3: impossible (18 ms, proof saved)
+size 4: impossible (88 ms, proof saved)
+size 5: found (33 ms). 7 gates fold to 5.
+wrote CircuitLean/Certified/fullAdder.lean
+```
+
+The generated file states `fullAdder.IsMinimal` as a Lean theorem: no
+well-formed circuit over any two-input gates computes a full adder with
+fewer than five gates. Compiling the file checks it.
+
+The library depends only on Lean itself (no Mathlib). A clean build takes a
+few seconds.
 
 ## What is in it
 
@@ -14,7 +28,12 @@ seconds.
 | --- | --- |
 | [`CircuitLean/Basic.lean`](CircuitLean/Basic.lean) | `Op`, `Gate`, `Circuit`, evaluation, size, well-formedness, truth tables |
 | [`CircuitLean/Fold.lean`](CircuitLean/Fold.lean) | `Equiv`, `FoldsTo`, `IsMinimal` and their basic theory |
-| [`CircuitLean/Examples.lean`](CircuitLean/Examples.lean) | XOR from NANDs, a 7-gate full adder folded to 5 gates |
+| [`CircuitLean/Wires.lean`](CircuitLean/Wires.lean) | How wire values behave during evaluation |
+| [`CircuitLean/Encode.lean`](CircuitLean/Encode.lean) | The SAT encoding and the proof that it is sound |
+| [`CircuitLean/Certificate.lean`](CircuitLean/Certificate.lean) | From checked solver refutations to `IsMinimal` |
+| [`CircuitLean/Examples.lean`](CircuitLean/Examples.lean) | Hand-written folds checked by `decide` |
+| [`CircuitLean/Certified/`](CircuitLean/Certified) | Generated minimal circuits with their theorems |
+| [`Main.lean`](Main.lean) | The `fold` command |
 
 ## The model
 
@@ -49,11 +68,39 @@ example : FoldsTo fullAdderNaive fullAdder := by decide
 ```
 
 `IsMinimal c` says that no well-formed circuit computing the same function
-is smaller than `c`. It quantifies over all circuits, so it is a real
-theorem to prove each time rather than a computation.
+is smaller than `c`. It quantifies over all circuits, so it cannot be
+settled by evaluation.
 
-See [docs/design.md](docs/design.md) for why the definitions look the way
-they do.
+## Proving minimality
+
+For each size `k` below the size of `c`, a SAT formula says "some circuit
+with `k` gates computes this truth table". Three things make an
+unsatisfiable answer into a theorem:
+
+1. **The encoding is proved sound in Lean.** `Circuit.encode_sat` shows that
+   any well-formed circuit of that size gives a satisfying assignment, so an
+   unsatisfiable formula means no such circuit exists.
+2. **The solver is not trusted.** CaDiCaL writes its refutation as an LRAT
+   proof, which is saved under `certs/`.
+3. **The refutation is checked inside Lean,** by the verified LRAT checker
+   that ships with Lean's standard library.
+
+`isMinimal_of_checkCerts` puts these together.
+
+### What you are trusting
+
+- The Lean kernel and its three standard axioms.
+- The Lean compiler, for one step: replaying the LRAT proofs uses
+  `native_decide`, as Lean's own `bv_decide` tactic does. The soundness
+  proof of the encoding and `isMinimal_of_checkCerts` do not use it.
+- That `Circuit`, `WellFormed` and `IsMinimal` say what you want them to
+  say. They are short; read them.
+
+Not trusted: the SAT solver, the `fold` program, and the encoding.
+
+See [docs/fold.md](docs/fold.md) for the tool and the file format, and
+[docs/design.md](docs/design.md) for why the definitions look the way they
+do.
 
 ## Building
 
@@ -62,6 +109,10 @@ Install [elan](https://github.com/leanprover/elan), then:
 ```bash
 lake build
 ```
+
+Building checks every theorem, including the saved refutations. Running
+`fold` on a new circuit also needs
+[CaDiCaL](https://github.com/arminbiere/cadical) on your `PATH`.
 
 The Lean version is pinned in [`lean-toolchain`](lean-toolchain).
 
