@@ -151,9 +151,12 @@ The 15 classes that need longer runs (the twelve 7-gate classes and three
 [`npn4-hard`](.github/workflows/npn4-hard.yml) workflow on GitHub, one class
 per job, each taking 5 to 9 minutes.
 
-The size of a circuit here counts every gate, including negations and
-constants, so the smallest rows differ from tables that treat those as
-free.
+These results agree exactly with Table 1 of Knuth, *The Art of Computer
+Programming*, Volume 4A, section 7.1.2, which lists the same counts per cost
+for both the 222 classes and all 65,536 functions.
+[`scripts/compare-knuth.py`](scripts/compare-knuth.py) does the comparison.
+Here a circuit's size counts every gate, so a constant or a negated input
+costs one gate where Knuth counts zero; the script accounts for that.
 
 ## Building
 
