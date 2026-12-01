@@ -1,8 +1,9 @@
 #!/bin/bash
-# Certify the smallest circuit for every class in ${CLASSES:-data/npn4-classes.txt}.
+# Certify the smallest circuit for every class in data/npn4-classes.txt.
 #
 #   scripts/run-npn4.sh [SECONDS]
 #
+# Set CLASSES to a file of truth tables to run only those classes.
 # SECONDS caps each solver call (default 20). Classes that hit the cap are
 # recorded as "timeout" and can be retried later with a larger cap. Finished
 # classes are skipped, so the script can be stopped and restarted.

@@ -121,6 +121,35 @@ See [docs/fold.md](docs/fold.md) for the tool and the file format, and
 [docs/design.md](docs/design.md) for why the definitions look the way they
 do.
 
+## All functions of four inputs
+
+Up to reordering inputs, negating inputs and negating the output, there are
+222 classes of four-input Boolean functions.
+[`data/npn4-classes.txt`](data/npn4-classes.txt) lists one truth table per
+class, and [`data/npn4-results.tsv`](data/npn4-results.tsv) records the
+smallest size `fold` proved for each.
+
+| Smallest size | 1 | 2 | 3 | 4 | 5 | 6 | not yet finished |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Classes | 4 | 5 | 20 | 34 | 75 | 69 | 15 |
+
+The generated theorems are in
+[`CircuitLean/Certified/Npn4`](CircuitLean/Certified/Npn4). Their
+refutations total several hundred megabytes, so they are not stored here.
+To regenerate and check them (this takes about 45 minutes):
+
+```bash
+scripts/run-npn4.sh
+```
+
+The 15 unfinished classes need longer solver runs. The
+[`npn4-hard`](.github/workflows/npn4-hard.yml) workflow runs them on GitHub,
+one class per job.
+
+The size of a circuit here counts every gate, including negations and
+constants, so the smallest rows differ from tables that treat those as
+free.
+
 ## Building
 
 Install [elan](https://github.com/leanprover/elan), then:

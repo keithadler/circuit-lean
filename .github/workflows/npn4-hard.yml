@@ -1,0 +1,50 @@
+name: npn4-hard
+
+# Certify the four-input classes that need long solver runs, one per job.
+# Start it from the Actions tab. Each job uploads its results line, the
+# generated theorem, and its compressed refutations.
+on:
+  workflow_dispatch:
+    inputs:
+      limit:
+        description: Seconds allowed for each solver call
+        default: "19000"
+
+jobs:
+  class:
+    runs-on: ubuntu-latest
+    timeout-minutes: 355
+    strategy:
+      fail-fast: false
+      matrix:
+        name: [f6880, fe880, f5680, fd680, fbec0, fd660, f9ee0, f5668,
+               f8168, fd168, f7168, f1968, fd968, f3568, f59e8]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: leanprover/lean-action@v1
+        with:
+          build: true
+      - name: Put Lean's bundled CaDiCaL on the path
+        run: echo "$(lean --print-prefix)/bin" >> "$GITHUB_PATH"
+      - name: Search and check
+        run: |
+          awk -F'\t' -v n="${{ matrix.name }}" '$2 == n { print $1 }' \
+            data/npn4-results.tsv > one-class.txt
+          test -s one-class.txt
+          awk -F'\t' -v n="${{ matrix.name }}" 'NR == 1 || $2 != n' \
+            data/npn4-results.tsv > results.tmp && mv results.tmp data/npn4-results.tsv
+          CLASSES=one-class.txt scripts/run-npn4.sh "${{ inputs.limit }}"
+          tail -1 data/npn4-results.tsv
+          for f in certs/Npn4/${{ matrix.name }}.*.lrat; do
+            [ -e "$f" ] && xz -9 -T0 "$f"
+          done
+          true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ${{ matrix.name }}
+          path: |
+            data/npn4-results.tsv
+            CircuitLean/Certified/Npn4/${{ matrix.name }}.lean
+            certs/Npn4/${{ matrix.name }}.*
+          retention-days: 30
