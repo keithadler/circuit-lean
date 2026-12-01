@@ -1,0 +1,9 @@
+name = "CircuitLean"
+version = "0.1.0"
+description = "Boolean circuits in Lean 4: evaluation, equivalence, and machine-checked size reduction."
+license = "Apache-2.0"
+keywords = ["boolean-circuits", "circuit-minimization", "formal-verification"]
+defaultTargets = ["CircuitLean"]
+
+[[lean_lib]]
+name = "CircuitLean"
