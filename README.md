@@ -30,6 +30,9 @@ few seconds.
 | [`CircuitLean/Fold.lean`](CircuitLean/Fold.lean) | `Equiv`, `FoldsTo`, `IsMinimal` and their basic theory |
 | [`CircuitLean/Wires.lean`](CircuitLean/Wires.lean) | How wire values behave during evaluation |
 | [`CircuitLean/Encode.lean`](CircuitLean/Encode.lean) | The SAT encoding and the proof that it is sound |
+| [`CircuitLean/Normalize.lean`](CircuitLean/Normalize.lean) | Every circuit can have its gate arguments sorted |
+| [`CircuitLean/Order.lean`](CircuitLean/Order.lean) | Every circuit can have its gates put in a canonical order |
+| [`CircuitLean/EncodeFast.lean`](CircuitLean/EncodeFast.lean) | The encoding restricted to sorted, ordered circuits |
 | [`CircuitLean/Certificate.lean`](CircuitLean/Certificate.lean) | From checked solver refutations to `IsMinimal` |
 | [`CircuitLean/Examples.lean`](CircuitLean/Examples.lean) | Hand-written folds checked by `decide` |
 | [`CircuitLean/Certified/`](CircuitLean/Certified) | Generated minimal circuits with their theorems |
@@ -87,6 +90,22 @@ unsatisfiable answer into a theorem:
 
 `isMinimal_of_checkCerts` puts these together.
 
+To make the search fast, the solver is only asked about circuits in a
+canonical form: each gate reads its lower-numbered wire first, and gates
+that do not depend on each other appear in a fixed order. `Normalize.lean`
+and `Order.lean` prove that every circuit with two or more inputs has an
+equivalent circuit of the same size in that form, so ruling out the
+canonical ones rules out all of them. `isMinimal_of_checkCertsFast` is the
+resulting theorem, and its statement is the same unrestricted `IsMinimal`.
+
+## Certified so far
+
+| Circuit | Inputs | Smallest size | Theorem |
+| --- | --- | --- | --- |
+| Full adder (sum and carry) | 3 | 5 | `Certified.fullAdder_isMinimal` |
+| Majority of three | 3 | 4 | `Certified.majority3_isMinimal` |
+| Exactly two of four | 4 | 6 | `Certified.exactlyTwo4_isMinimal` |
+
 ### What you are trusting
 
 - The Lean kernel and its three standard axioms.
@@ -110,7 +129,17 @@ Install [elan](https://github.com/leanprover/elan), then:
 lake build
 ```
 
-Building checks every theorem, including the saved refutations. Running
+Building checks every theorem, including the saved refutations. One
+refutation is large and stored compressed; to check that theorem too:
+
+```bash
+scripts/unpack-certs.sh
+```
+
+```bash
+lake build CircuitLean.Certified.exactlyTwo4
+```
+ Running
 `fold` on a new circuit also needs
 [CaDiCaL](https://github.com/arminbiere/cadical) on your `PATH`.
 

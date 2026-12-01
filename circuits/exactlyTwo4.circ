@@ -1,0 +1,14 @@
+# Exactly two of four bits are on.
+inputs 4
+xor 0 1     # 4
+xor 4 2     # 5
+and 0 1     # 6
+and 4 2     # 7
+or 6 7      # 8
+xor 5 3     # 9: bit 0
+and 5 3     # 10
+xor 8 10    # 11: bit 1
+0010 11 9   # 12: bit 1 and not bit 0
+and 8 10    # 13: bit 2
+0010 12 13  # 14: and not bit 2
+outs 14

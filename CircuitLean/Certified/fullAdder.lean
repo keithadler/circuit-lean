@@ -8,15 +8,15 @@ namespace CircuitLean.Certified
 def fullAdder : Circuit where
   inputs := 3
   gates := [
-    ⟨⟨false, true, true, false⟩, 0, 1⟩,
-    ⟨⟨false, false, true, false⟩, 1, 3⟩,
-    ⟨⟨false, false, false, true⟩, 3, 2⟩,
-    ⟨⟨false, true, true, false⟩, 2, 3⟩,
-    ⟨⟨false, true, true, false⟩, 4, 5⟩ ]
-  outs := [6, 7]
+    ⟨⟨true, false, false, true⟩, 0, 2⟩,
+    ⟨⟨true, false, false, true⟩, 1, 3⟩,
+    ⟨⟨false, true, true, true⟩, 1, 3⟩,
+    ⟨⟨false, true, false, false⟩, 2, 3⟩,
+    ⟨⟨false, true, true, false⟩, 5, 6⟩ ]
+  outs := [4, 7]
 
 /-- No well-formed circuit computing the same function has fewer than 5 gates. -/
 theorem fullAdder_isMinimal : fullAdder.IsMinimal :=
-  isMinimal_of_checkCerts (certs := [include_str "../../certs/fullAdder.0.lrat", include_str "../../certs/fullAdder.1.lrat", include_str "../../certs/fullAdder.2.lrat", include_str "../../certs/fullAdder.3.lrat", include_str "../../certs/fullAdder.4.lrat"]) (by native_decide)
+  isMinimal_of_checkCertsFast (certs := [include_str "../../certs/fullAdder.0.lrat", include_str "../../certs/fullAdder.1.lrat", include_str "../../certs/fullAdder.2.lrat", include_str "../../certs/fullAdder.3.lrat", include_str "../../certs/fullAdder.4.lrat"]) (by native_decide)
 
 end CircuitLean.Certified

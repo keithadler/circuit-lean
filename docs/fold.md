@@ -42,10 +42,17 @@ For example `0010` is "first and not second".
 
 ## What can go wrong
 
-- **It gets slow.** The search adds no symmetry-breaking clauses, because
-  each such clause would need its own soundness proof. Three and four
-  inputs are quick. Expect the time and the proof size to grow fast with
-  the number of gates.
+- **It gets slow.** Each extra gate multiplies the time and the proof size
+  by roughly ten to twenty. On a laptop, refuting 5 gates over 4 inputs
+  takes about two seconds and a 22 MB proof. Circuits with fewer than two
+  inputs use the plain, slower search.
+- **Proofs are large.** Refutations are trimmed before they are saved, but
+  they are still text. Compress anything over a megabyte with `xz -9 -k`
+  and list the raw file in `certs/.gitignore`, as `exactlyTwo4.5.lrat` is.
+- **Lake does not notice a changed proof file.** If you rerun `fold` and
+  the generated `.lean` file comes out identical, Lake reuses the old
+  build. Delete `.lake/build/lib/lean/CircuitLean/Certified` to force the
+  check to run again.
 - **The result is not unique.** `fold` returns whichever smallest circuit
   the solver finds, and the gates may look unfamiliar: the solver uses all
   16 operations.

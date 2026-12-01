@@ -9,3 +9,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: leanprover/lean-action@v1
+      - name: Check theorems with large refutations
+        run: |
+          scripts/unpack-certs.sh
+          lake build CircuitLean.Certified.exactlyTwo4

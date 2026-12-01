@@ -2,7 +2,7 @@
 Copyright (c) 2026 Keith Adler. All rights reserved.
 Released under Apache 2.0 license as described in the file LICENSE.
 -/
-import CircuitLean.Encode
+import CircuitLean.EncodeFast
 import CircuitLean.Fold
 import Std.Sat.CNF
 import Std.Tactic.BVDecide.Reflect
@@ -93,29 +93,24 @@ theorem varMem_toStd {v : Var} {cs : List Cls} (h : CNF.VarMem v (toStd cs)) :
   rw [CNF.Clause.VarMem_iff_exists_mem_literals, CNF.Clause.literals_ofLiterals] at hv
   exact ⟨c', hc', hv⟩
 
-/-- The formula handed to the solver for "`k` gates, `n` inputs, table `tgt`".
-Clauses mentioning an out-of-range wire are dropped; the encoding produces
-none, and dropping clauses can only make the formula easier to satisfy. -/
-def cnf (n k : Nat) (tgt : List (List Bool)) : CNF Nat :=
-  (toStd ((encode n k tgt).filter fun c => c.all fun l => l.1.ok (n + k + 1))).relabel
-    (Var.num (n + k + 1))
+/-- Number a list of clauses for the solver. Clauses mentioning a wire index
+of `B` or more are dropped; the encodings produce none, and dropping clauses
+can only make the formula easier to satisfy. -/
+def cnfOf (B : Nat) (cs : List Cls) : CNF Nat :=
+  (toStd (cs.filter fun c => c.all fun l => l.1.ok B)).relabel (Var.num B)
 
-/-- If the formula is unsatisfiable, no well-formed circuit with `n` inputs
-and `k` gates has truth table `tgt`. -/
-theorem no_circuit_of_unsat {n k : Nat} {tgt : List (List Bool)}
-    (h : (cnf n k tgt).Unsat) (d : Circuit) (hwf : d.WellFormed)
-    (hn : d.inputs = n) (hk : d.size = k) : d.table ≠ tgt := by
-  rintro rfl
-  subst hn hk
-  rw [cnf, CNF.unsat_relabel_iff] at h
-  · have := h (assignOf d)
+/-- An unsatisfiable numbered formula has no assignment satisfying every
+clause it was built from. -/
+theorem false_of_unsat_cnfOf {B : Nat} {cs : List Cls} (h : (cnfOf B cs).Unsat)
+    (a : Var → Bool) (hall : ∀ c ∈ cs, c.sat a = true) : False := by
+  rw [cnfOf, CNF.unsat_relabel_iff] at h
+  · have := h a
     rw [eval_toStd] at this
-    have hall : (List.filter (fun c => c.all fun l => l.1.ok (d.inputs + d.size + 1))
-        (encode d.inputs d.size d.table)).all (Cls.sat (assignOf d)) = true := by
+    have hall' : (cs.filter fun c => c.all fun l => l.1.ok B).all (Cls.sat a) = true := by
       rw [List.all_eq_true]
       intro c hc
-      exact d.encode_sat hwf c (List.mem_filter.mp hc).1
-    rw [hall] at this
+      exact hall c (List.mem_filter.mp hc).1
+    rw [hall'] at this
     exact absurd this (by decide)
   · intro v w hv hw
     obtain ⟨c, hc, b, hb⟩ := varMem_toStd hv
@@ -124,12 +119,55 @@ theorem no_circuit_of_unsat {n k : Nat} {tgt : List (List Bool)}
     have h2 := List.all_eq_true.mp (List.mem_filter.mp hc').2 _ hb'
     exact Var.num_inj (by simpa using h1) (by simpa using h2)
 
-/-- One refutation per size `0, 1, …, c.size - 1`, each accepted by Lean's
-LRAT checker. -/
+/-- The plain formula for "`k` gates, `n` inputs, table `tgt`". -/
+def cnf (n k : Nat) (tgt : List (List Bool)) : CNF Nat :=
+  cnfOf (n + k + 1) (encode n k tgt)
+
+/-- The same question restricted to sorted, ordered circuits. Much faster to
+refute, and equivalent when there are at least two inputs. -/
+def cnfFast (n k : Nat) (tgt : List (List Bool)) : CNF Nat :=
+  cnfOf (n + k + 1) (encodeFast n k tgt)
+
+/-- If the plain formula is unsatisfiable, no well-formed circuit with `n`
+inputs and `k` gates has truth table `tgt`. -/
+theorem no_circuit_of_unsat {n k : Nat} {tgt : List (List Bool)}
+    (h : (cnf n k tgt).Unsat) (d : Circuit) (hwf : d.WellFormed)
+    (hn : d.inputs = n) (hk : d.size = k) : d.table ≠ tgt := by
+  rintro rfl
+  subst hn hk
+  exact false_of_unsat_cnfOf h (assignOf d) (d.encode_sat hwf)
+
+/-- If the restricted formula is unsatisfiable and there are at least two
+inputs, no well-formed circuit at all with `n` inputs and `k` gates has truth
+table `tgt`: any such circuit could be sorted and ordered. -/
+theorem no_circuit_of_unsat_fast {n k : Nat} {tgt : List (List Bool)}
+    (h : (cnfFast n k tgt).Unsat) (h2 : 2 ≤ n) (d : Circuit) (hwf : d.WellFormed)
+    (hn : d.inputs = n) (hk : d.size = k) : d.table ≠ tgt := by
+  rintro rfl
+  subst hn hk
+  obtain ⟨e, ewf, es, eo, ein, elen, etab⟩ :=
+    Circuit.exists_ordered _ d.norm rfl (Circuit.wellFormed_norm hwf h2)
+      d.sorted_norm h2
+  have hsize : e.size = d.size := by
+    simpa [Circuit.size, Circuit.norm] using elen
+  have hin : e.inputs = d.inputs := ein
+  have htab : e.table = d.table := etab.trans d.table_norm
+  have := e.encodeFast_sat ewf es eo
+  rw [hsize, hin, htab] at this
+  exact false_of_unsat_cnfOf h (assignOf e) this
+
+/-- One refutation of the plain formula per size `0, 1, …, c.size - 1`, each
+accepted by Lean's LRAT checker. -/
 def checkCerts (c : Circuit) (certs : List String) : Bool :=
   certs.length == c.size &&
     (List.range c.size).all fun k =>
       Reflect.verifyCert (cnf c.inputs k c.table) (certs.getD k "")
+
+/-- As `checkCerts`, for the restricted formula. Needs two or more inputs. -/
+def checkCertsFast (c : Circuit) (certs : List String) : Bool :=
+  decide (2 ≤ c.inputs) && certs.length == c.size &&
+    (List.range c.size).all fun k =>
+      Reflect.verifyCert (cnfFast c.inputs k c.table) (certs.getD k "")
 
 /-- A circuit with a checked refutation for every smaller size is minimal. -/
 theorem isMinimal_of_checkCerts {c : Circuit} {certs : List String}
@@ -140,5 +178,17 @@ theorem isMinimal_of_checkCerts {c : Circuit} {certs : List String}
   simp only [checkCerts, Bool.and_eq_true, List.all_eq_true, List.mem_range] at h
   have hu := Reflect.verifyCert_correct _ _ (h.2 d.size hlt)
   exact no_circuit_of_unsat hu d hwf heq.1.symm rfl heq.2.symm
+
+/-- A circuit with a checked refutation of the restricted formula for every
+smaller size is minimal among all well-formed circuits. -/
+theorem isMinimal_of_checkCertsFast {c : Circuit} {certs : List String}
+    (h : checkCertsFast c certs = true) : c.IsMinimal := by
+  intro d hwf heq
+  apply Nat.le_of_not_lt
+  intro hlt
+  simp only [checkCertsFast, Bool.and_eq_true, List.all_eq_true, List.mem_range,
+    decide_eq_true_eq] at h
+  have hu := Reflect.verifyCert_correct _ _ (h.2 d.size hlt)
+  exact no_circuit_of_unsat_fast hu h.1.1 d hwf heq.1.symm rfl heq.2.symm
 
 end CircuitLean

@@ -62,3 +62,32 @@ out-of-range wire is dropped. The encoding produces none, so this changes
 nothing in practice; it means the numbering only has to be proved injective
 on in-range variables, and a mistake could only make the formula easier to
 satisfy, never produce a false proof.
+
+## Restricting the search to canonical circuits
+
+A circuit with `k` gates can be written in a huge number of equivalent
+ways: swap the two arguments of any gate, or reorder gates that do not
+depend on each other. Left alone, the solver has to refute every one of
+them. Two rules remove most of that:
+
+- **Sorted:** each gate reads its lower-numbered wire first. A gate that
+  reads the same wire twice is rewritten to read a second wire and ignore
+  it, which is why two inputs are needed.
+- **Ordered:** if gate `i + 1` does not read gate `i`, then its key (second
+  wire, then first wire) is not smaller than the key of gate `i`.
+
+Each rule is only used after proving that it loses nothing. Sorting is a
+gate-by-gate rewrite that leaves every wire value unchanged. For ordering,
+`Circuit.swapAt` exchanges two neighbouring gates and renames later
+references; `Circuit.exists_ordered` repeats that until no pair is out of
+order. It terminates because each exchange lowers the list of keys in
+lexicographic order.
+
+Other common rules (every gate is used, no two wires compute the same
+function, no trivial operations) were measured and left out. On the cases
+tried they changed the running time very little, and each would need its
+own proof.
+
+The equivalence proofs go through one lemma, `wires_eq_of_sim`: to show a
+rewritten circuit computes the same wires up to renaming, check one
+equation per gate.

@@ -3,6 +3,7 @@ Copyright (c) 2026 Keith Adler. All rights reserved.
 Released under Apache 2.0 license as described in the file LICENSE.
 -/
 import CircuitLean.Certificate
+import Lean.Meta.Tactic.BVDecide.LRAT
 
 /-!
 # `fold`: find a smallest equivalent circuit and write its proof
@@ -79,14 +80,21 @@ def showCircuit (c : Circuit) : String :=
 
 /-- Run CaDiCaL on the formula for size `k`. Returns the model if satisfiable;
 otherwise the refutation is left in `lratPath`. -/
-def solve (c : Circuit) (k : Nat) (lratPath : System.FilePath) :
+def solve (c : Circuit) (fast : Bool) (k : Nat) (lratPath : System.FilePath) :
     IO (Option (Nat → Bool)) := do
   let cnfPath : System.FilePath := lratPath.withExtension "cnf"
-  IO.FS.writeFile cnfPath (cnf c.inputs k c.table).dimacs
+  let formula := if fast then cnfFast c.inputs k c.table else cnf c.inputs k c.table
+  IO.FS.writeFile cnfPath formula.dimacs
   let out ← IO.Process.output
     { cmd := "cadical", args := #["--lrat", "--no-binary", "--quiet", cnfPath.toString, lratPath.toString] }
   IO.FS.removeFile cnfPath
-  if out.exitCode == 20 then return none
+  if out.exitCode == 20 then
+    -- Drop the steps the refutation never uses. Lean's checker re-validates
+    -- the trimmed proof, so trimming is not trusted either.
+    let proof ← Std.Tactic.BVDecide.LRAT.loadLRATProof lratPath
+    let trimmed ← IO.ofExcept <| Lean.Meta.Tactic.BVDecide.LRAT.trim proof
+    Std.Tactic.BVDecide.LRAT.dumpLRATProof lratPath trimmed false
+    return none
   if out.exitCode != 10 then
     throw <| IO.userError s!"cadical failed (exit {out.exitCode}): {out.stderr}"
   IO.FS.removeFile lratPath
@@ -112,11 +120,14 @@ def main (args : List String) : IO UInt32 := do
   IO.FS.createDirAll "certs"
   IO.FS.createDirAll "CircuitLean/Certified"
   let m := c.outs.length
+  -- The restricted search needs two inputs; see `no_circuit_of_unsat_fast`.
+  let fast := decide (2 ≤ c.inputs)
+  let thm := if fast then "isMinimal_of_checkCertsFast" else "isMinimal_of_checkCerts"
   let mut certPaths : Array String := #[]
   for k in [0:c.size + 1] do
     let lratPath : System.FilePath := s!"certs/{name}.{k}.lrat"
     let start ← IO.monoMsNow
-    match ← solve c k lratPath with
+    match ← solve c fast k lratPath with
     | none =>
       IO.println s!"size {k}: impossible ({(← IO.monoMsNow) - start} ms, proof saved)"
       certPaths := certPaths.push s!"../../certs/{name}.{k}.lrat"
@@ -134,7 +145,7 @@ def main (args : List String) : IO UInt32 := do
         s!"/-- A smallest circuit equivalent to the input given to `fold`. -/\ndef {name} : Circuit where\n{showCircuit d}\n\n" ++
         s!"/-- No well-formed circuit computing the same function has fewer than {k} gates. -/\n" ++
         s!"theorem {name}_isMinimal : {name}.IsMinimal :=\n" ++
-        s!"  isMinimal_of_checkCerts (certs := [{certs}]) (by native_decide)\n\n" ++
+        s!"  {thm} (certs := [{certs}]) (by native_decide)\n\n" ++
         "end CircuitLean.Certified\n"
       IO.FS.writeFile s!"CircuitLean/Certified/{name}.lean" src
       IO.println s!"wrote CircuitLean/Certified/{name}.lean"
