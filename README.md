@@ -129,22 +129,27 @@ Up to reordering inputs, negating inputs and negating the output, there are
 class, and [`data/npn4-results.tsv`](data/npn4-results.tsv) records the
 smallest size `fold` proved for each.
 
-| Smallest size | 1 | 2 | 3 | 4 | 5 | 6 | not yet finished |
+| Smallest size | 1 | 2 | 3 | 4 | 5 | 6 | 7 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| Classes | 4 | 5 | 20 | 34 | 75 | 69 | 15 |
+| Classes | 4 | 5 | 20 | 34 | 75 | 72 | 12 |
 
 The generated theorems are in
 [`CircuitLean/Certified/Npn4`](CircuitLean/Certified/Npn4). Their
 refutations total several hundred megabytes, so they are not stored here.
-To regenerate and check them (this takes about 45 minutes):
+Every class is finished, and each theorem was compiled, which is the
+check. The largest size is 7 gates, reached by 12 classes.
+
+To regenerate and check them, run the script below. It takes about 45
+minutes for 207 classes and stops each solver call after 20 seconds:
 
 ```bash
 scripts/run-npn4.sh
 ```
 
-The 15 unfinished classes need longer solver runs. The
-[`npn4-hard`](.github/workflows/npn4-hard.yml) workflow runs them on GitHub,
-one class per job.
+The 15 classes that need longer runs (the twelve 7-gate classes and three
+6-gate ones) were done with the
+[`npn4-hard`](.github/workflows/npn4-hard.yml) workflow on GitHub, one class
+per job, each taking 5 to 9 minutes.
 
 The size of a circuit here counts every gate, including negations and
 constants, so the smallest rows differ from tables that treat those as
