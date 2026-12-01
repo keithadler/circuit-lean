@@ -80,13 +80,18 @@ def showCircuit (c : Circuit) : String :=
 
 /-- Run CaDiCaL on the formula for size `k`. Returns the model if satisfiable;
 otherwise the refutation is left in `lratPath`. -/
-def solve (c : Circuit) (fast : Bool) (k : Nat) (lratPath : System.FilePath) :
-    IO (Option (Nat → Bool)) := do
+def solve (n : Nat) (tgt : List (List Bool)) (fast : Bool) (k : Nat)
+    (lratPath : System.FilePath) (limit : Option Nat) : IO (Option (Nat → Bool)) := do
   let cnfPath : System.FilePath := lratPath.withExtension "cnf"
-  let formula := if fast then cnfFast c.inputs k c.table else cnf c.inputs k c.table
+  let formula := if fast then cnfFast n k tgt else cnf n k tgt
   IO.FS.writeFile cnfPath formula.dimacs
+  let limitArgs := match limit with
+    | some s => #["-t", toString s]
+    | none => #[]
   let out ← IO.Process.output
-    { cmd := "cadical", args := #["--lrat", "--no-binary", "--quiet", cnfPath.toString, lratPath.toString] }
+    { cmd := "cadical"
+      args := #["--lrat", "--no-binary", "--quiet"] ++ limitArgs ++
+        #[cnfPath.toString, lratPath.toString] }
   IO.FS.removeFile cnfPath
   if out.exitCode == 20 then
     -- Drop the steps the refutation never uses. Lean's checker re-validates
@@ -96,7 +101,8 @@ def solve (c : Circuit) (fast : Bool) (k : Nat) (lratPath : System.FilePath) :
     Std.Tactic.BVDecide.LRAT.dumpLRATProof lratPath trimmed false
     return none
   if out.exitCode != 10 then
-    throw <| IO.userError s!"cadical failed (exit {out.exitCode}): {out.stderr}"
+    IO.FS.removeFile lratPath
+    throw <| IO.userError s!"cadical gave no answer at size {k} (exit {out.exitCode}) {out.stderr}"
   IO.FS.removeFile lratPath
   let mut pos : Std.HashSet Nat := {}
   for line in out.stdout.splitOn "\n" do
@@ -109,46 +115,84 @@ def solve (c : Circuit) (fast : Bool) (k : Nat) (lratPath : System.FilePath) :
     | _ => pure ()
   return some pos.contains
 
+/-- Pull `--flag value` pairs out of the argument list. -/
+def splitOpts : List String → List String × List (String × String)
+  | flag :: value :: rest =>
+    if flag.startsWith "--" && flag != "--table" then
+      let (pos, opts) := splitOpts rest
+      (pos, (flag, value) :: opts)
+    else
+      let (pos, opts) := splitOpts (value :: rest)
+      (flag :: pos, opts)
+  | rest => (rest, [])
+
+def usage : String :=
+  "usage: lake exe fold NAME FILE [--dir D] [--limit SECONDS]\n" ++
+  "       lake exe fold NAME --table N BITS [--dir D] [--limit SECONDS]"
+
 def main (args : List String) : IO UInt32 := do
-  let [name, file] := args
-    | IO.eprintln "usage: lake exe fold NAME FILE"; return 2
-  let c ← match parseCircuit (← IO.FS.readFile file) with
-    | .ok c => pure c
-    | .error e => IO.eprintln s!"{file}: {e}"; return 2
-  unless decide c.WellFormed do
-    IO.eprintln s!"{file}: a gate or output reads a wire that does not exist"; return 2
-  IO.FS.createDirAll "certs"
-  IO.FS.createDirAll "CircuitLean/Certified"
-  let m := c.outs.length
+  let (pos, opts) := splitOpts args
+  let dir := opts.lookup "--dir"
+  let limit := (opts.lookup "--limit").bind String.toNat?
+  -- `n` inputs, target table, largest size worth trying, and a description.
+  let (name, n, tgt, cap, what) ← match pos with
+    | [name, "--table", nStr, bits] =>
+      let some n := nStr.toNat? | do IO.eprintln usage; return 2
+      unless bits.length == 2 ^ n && bits.toList.all (fun ch => ch == '0' || ch == '1') do
+        IO.eprintln s!"--table {n} needs {2 ^ n} characters, each 0 or 1"; return 2
+      pure (name, n, bits.toList.map (fun ch => [ch == '1']), 3 * 2 ^ n,
+        s!"the function with truth table {bits}")
+    | [name, file] =>
+      let c ← match parseCircuit (← IO.FS.readFile file) with
+        | .ok c => pure c
+        | .error e => IO.eprintln s!"{file}: {e}"; return 2
+      unless decide c.WellFormed do
+        IO.eprintln s!"{file}: a gate or output reads a wire that does not exist"; return 2
+      pure (name, c.inputs, c.table, c.size, "the input given to `fold`")
+    | _ => IO.eprintln usage; return 2
+  let (certDir, leanDir, up, ns) := match dir with
+    | some d => (s!"certs/{d}", s!"CircuitLean/Certified/{d}", "../../..", s!"CircuitLean.Certified.{d}")
+    | none => ("certs", "CircuitLean/Certified", "../..", "CircuitLean.Certified")
+  IO.FS.createDirAll certDir
+  IO.FS.createDirAll leanDir
+  let m := (tgt.head?.getD []).length
   -- The restricted search needs two inputs; see `no_circuit_of_unsat_fast`.
-  let fast := decide (2 ≤ c.inputs)
+  let fast := decide (2 ≤ n)
   let thm := if fast then "isMinimal_of_checkCertsFast" else "isMinimal_of_checkCerts"
   let mut certPaths : Array String := #[]
-  for k in [0:c.size + 1] do
-    let lratPath : System.FilePath := s!"certs/{name}.{k}.lrat"
+  for k in [0:cap + 1] do
+    let lratPath : System.FilePath := s!"{certDir}/{name}.{k}.lrat"
     let start ← IO.monoMsNow
-    match ← solve c fast k lratPath with
+    match ← solve n tgt fast k lratPath limit with
     | none =>
       IO.println s!"size {k}: impossible ({(← IO.monoMsNow) - start} ms, proof saved)"
-      certPaths := certPaths.push s!"../../certs/{name}.{k}.lrat"
+      certPaths := certPaths.push s!"{up}/{certDir}/{name}.{k}.lrat"
     | some model =>
-      let d := decode c.inputs k m model
-      unless decide (Circuit.FoldsTo c d) do
-        IO.eprintln s!"size {k}: solver model did not decode to an equivalent circuit"
+      let d := decode n k m model
+      -- Re-check the solver's answer by evaluation before writing anything.
+      unless decide d.WellFormed && d.inputs == n && d.table == tgt do
+        IO.eprintln s!"size {k}: solver model did not decode to a circuit for the target"
         return 1
-      IO.println s!"size {k}: found ({(← IO.monoMsNow) - start} ms). {c.size} gates fold to {k}."
+      IO.println s!"size {k}: found ({(← IO.monoMsNow) - start} ms). Smallest size is {k}."
       let certs := ", ".intercalate (certPaths.toList.map fun p => s!"include_str \"{p}\"")
+      let tableThm := match pos with
+        | [_, "--table", _, bits] =>
+          s!"/-- `{name}` computes the function with truth table {bits}\n" ++
+          "(row `t` is the input whose bits, first input most significant, spell `t`). -/\n" ++
+          s!"theorem {name}_table : {name}.table.map (·.getD 0 false) =\n    {bits.toList.map (· == '1')} := by decide\n\n"
+        | _ => ""
       let src :=
         "import CircuitLean.Certificate\n\n" ++
-        "/-! Generated by `lake exe fold`. The theorem is checked when this file compiles. -/\n\n" ++
-        "namespace CircuitLean.Certified\n\n" ++
-        s!"/-- A smallest circuit equivalent to the input given to `fold`. -/\ndef {name} : Circuit where\n{showCircuit d}\n\n" ++
+        "/-! Generated by `lake exe fold`. The theorems are checked when this file compiles. -/\n\n" ++
+        s!"namespace {ns}\n\n" ++
+        s!"/-- A smallest circuit for {what}. -/\ndef {name} : Circuit where\n{showCircuit d}\n\n" ++
+        tableThm ++
         s!"/-- No well-formed circuit computing the same function has fewer than {k} gates. -/\n" ++
         s!"theorem {name}_isMinimal : {name}.IsMinimal :=\n" ++
         s!"  {thm} (certs := [{certs}]) (by native_decide)\n\n" ++
-        "end CircuitLean.Certified\n"
-      IO.FS.writeFile s!"CircuitLean/Certified/{name}.lean" src
-      IO.println s!"wrote CircuitLean/Certified/{name}.lean"
+        s!"end {ns}\n"
+      IO.FS.writeFile s!"{leanDir}/{name}.lean" src
+      IO.println s!"wrote {leanDir}/{name}.lean"
       return 0
-  IO.eprintln "no circuit found up to the input's own size; this should be impossible"
+  IO.eprintln "no circuit found up to the size cap; this should be impossible"
   return 1
